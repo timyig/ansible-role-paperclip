@@ -1,0 +1,198 @@
+---
+# Run against one disposable Linux inventory host with Docker and systemd.
+- name: Exercise a standalone Paperclip deployment
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    paperclip_test_port: 18131
+    paperclip_identifier: "{{ fixture.path | basename | lower }}"
+    paperclip_base_path: "{{ fixture.path }}/instance"
+    paperclip_public_url: "http://localhost:{{ paperclip_test_port }}"
+    paperclip_hostname: localhost
+    paperclip_container_http_host_bind_port: "127.0.0.1:{{ paperclip_test_port }}"
+    paperclip_deployment_exposure: private
+    paperclip_container_labels_traefik_enabled: false
+    paperclip_database_hostname: "{{ paperclip_identifier }}-db"
+    paperclip_container_additional_networks_custom: ["{{ paperclip_identifier }}-backend"]
+    paperclip_auth_secret: "{{ fixture_secrets[0] }}"
+    paperclip_tool_action_signing_secret: "{{ fixture_secrets[1] }}"
+    # Reserved URL characters exercise the database connection string template.
+    paperclip_database_password: "{{ fixture_secrets[2] }}@/:#%"
+    test_admin_email: admin@example.test
+  tasks:
+    - name: Allocate a private test directory
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: paperclip-test-
+      register: fixture
+
+    - name: Generate ephemeral test credentials
+      no_log: true
+      ansible.builtin.set_fact:
+        fixture_secrets: "{{ query('ansible.builtin.password', '/dev/null', '/dev/null', '/dev/null', length=48, chars=['ascii_letters', 'digits']) }}"
+
+    - name: Deploy and verify the fixture
+      block:
+        - name: Create the private database network
+          ansible.builtin.command:
+            argv: [docker, network, create, "{{ paperclip_identifier }}-backend"]
+          changed_when: true
+
+        - name: Start an ephemeral PostgreSQL server
+          ansible.builtin.command:
+            argv:
+              - docker
+              - run
+              - --detach
+              - --rm
+              - --name
+              - "{{ paperclip_database_hostname }}"
+              - --network
+              - "{{ paperclip_identifier }}-backend"
+              - --env
+              - POSTGRES_USER=paperclip
+              - --env
+              - POSTGRES_PASSWORD
+              - postgres:17-alpine
+          environment:
+            POSTGRES_PASSWORD: "{{ paperclip_database_password }}"
+          changed_when: true
+
+        - name: Install Paperclip and start its systemd service
+          ansible.builtin.include_role:
+            name: "{{ playbook_dir | dirname | basename }}"
+
+        - name: Wait for authenticated Paperclip health
+          ansible.builtin.uri:
+            url: "{{ paperclip_public_url }}/api/health"
+          register: health
+          until: health.json.status | default('') == 'ok' and health.json.deploymentMode == 'authenticated'
+          retries: 90
+          delay: 2
+
+        - name: Record the original container ID
+          ansible.builtin.command:
+            argv: [docker, inspect, --format, "{{ '{{.Id}}' }}", "{{ paperclip_identifier }}"]
+          register: first_container
+          changed_when: false
+
+        - name: Apply the same role again
+          ansible.builtin.include_role:
+            name: "{{ playbook_dir | dirname | basename }}"
+
+        - name: Verify the second run kept the original container
+          ansible.builtin.command:
+            argv: [docker, inspect, --format, "{{ '{{.Id}}' }}", "{{ paperclip_identifier }}"]
+          register: second_container
+          failed_when: second_container.stdout != first_container.stdout or paperclip_restart_necessary
+          changed_when: false
+
+        - name: Sign up a local admin candidate
+          no_log: true
+          ansible.builtin.uri:
+            url: "{{ paperclip_public_url }}/api/auth/sign-up/email"
+            method: POST
+            body_format: json
+            body:
+              name: Role Test
+              email: "{{ test_admin_email }}"
+              password: "{{ fixture_secrets[2] }}"
+            headers:
+              Origin: "{{ paperclip_public_url }}"
+            status_code: [200, 201]
+          register: signup
+
+        - name: Claim the private test instance
+          no_log: true
+          ansible.builtin.uri:
+            url: "{{ paperclip_public_url }}/api/bootstrap/claim"
+            method: POST
+            body_format: json
+            body: {}
+            headers:
+              Origin: "{{ paperclip_public_url }}"
+              Cookie: "{{ signup.cookies_string }}"
+          register: claim
+          failed_when: not (claim.json.claimed | default(false))
+
+        - name: Write a marker through the application user's data mount
+          ansible.builtin.command:
+            argv: [docker, exec, "{{ paperclip_identifier }}", touch, /paperclip/role-smoke-marker]
+          changed_when: true
+
+        - name: Change the container configuration and reconverge
+          ansible.builtin.include_role:
+            name: "{{ playbook_dir | dirname | basename }}"
+          vars:
+            paperclip_environment_variables_additional:
+              TZ: UTC
+
+        - name: Verify container replacement
+          ansible.builtin.command:
+            argv: [docker, inspect, --format, "{{ '{{.Id}}' }}", "{{ paperclip_identifier }}"]
+          register: replacement
+          until: replacement.rc == 0 and replacement.stdout != first_container.stdout
+          retries: 15
+          delay: 1
+          changed_when: false
+
+        - name: Verify the original admin session survives replacement
+          no_log: true
+          ansible.builtin.uri:
+            url: "{{ paperclip_public_url }}/api/auth/get-session"
+            headers:
+              Cookie: "{{ signup.cookies_string }}"
+          register: session_result
+          until: (session_result.json.user.email | default('')) == test_admin_email
+          retries: 90
+          delay: 2
+
+        - name: Verify application data survived replacement
+          ansible.builtin.command:
+            argv: [docker, exec, "{{ paperclip_identifier }}", test, -f, /paperclip/role-smoke-marker]
+          changed_when: false
+
+        - name: Uninstall Paperclip
+          ansible.builtin.include_role:
+            name: "{{ playbook_dir | dirname | basename }}"
+          vars:
+            paperclip_enabled: false
+
+        - name: Check that uninstall retained the marker
+          ansible.builtin.stat:
+            path: "{{ paperclip_base_path }}/data/role-smoke-marker"
+          register: marker
+
+        - name: Verify the fixture stopped and the retained data is readable
+          ansible.builtin.command:
+            argv: [docker, ps, -aq, --filter, "name=^/{{ paperclip_identifier }}$"]
+          register: leftover
+          failed_when: leftover.stdout | length > 0 or not marker.stat.exists
+          changed_when: false
+
+      always:
+        - name: Remove the test unit if deployment stopped partway through
+          ansible.builtin.include_role:
+            name: "{{ playbook_dir | dirname | basename }}"
+          vars:
+            paperclip_enabled: false
+
+        - name: Shut down the fixture database
+          ansible.builtin.command:
+            argv: [docker, rm, -fv, "{{ paperclip_database_hostname }}"]
+          register: db_cleanup
+          failed_when: db_cleanup.rc != 0 and 'No such container' not in db_cleanup.stderr
+          changed_when: db_cleanup.rc == 0
+
+        - name: Remove the test database network
+          ansible.builtin.command:
+            argv: [docker, network, rm, "{{ paperclip_identifier }}-backend"]
+          register: network_cleanup
+          failed_when: network_cleanup.rc != 0 and 'not found' not in network_cleanup.stderr
+          changed_when: network_cleanup.rc == 0
+
+        - name: Remove the private test directory
+          ansible.builtin.file:
+            path: "{{ fixture.path }}"
+            state: absent

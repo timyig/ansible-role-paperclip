@@ -1,0 +1,71 @@
+---
+- name: Create the Paperclip configuration directory
+  ansible.builtin.file:
+    path: "{{ paperclip_base_path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Create the persistent application home
+  ansible.builtin.file:
+    path: "{{ paperclip_data_path }}"
+    state: directory
+    owner: "{{ paperclip_uid }}"
+    group: "{{ paperclip_gid }}"
+    mode: "0700"
+
+- name: Install Paperclip environment and proxy labels
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ paperclip_base_path }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0600"
+  loop: [env, labels]
+  diff: false
+  register: paperclip_support_files_result
+
+- name: Pull the selected Paperclip image
+  ansible.builtin.command:
+    argv: ["{{ paperclip_docker_binary }}", pull, "{{ paperclip_container_image }}"]
+  register: paperclip_image_pull
+  changed_when: "'Downloaded newer image' in paperclip_image_pull.stdout"
+  retries: 3
+  delay: 5
+  until: paperclip_image_pull.rc == 0
+
+- name: Create the Paperclip bridge network if missing
+  ansible.builtin.command:
+    argv:
+      - "{{ paperclip_docker_binary }}"
+      - network
+      - create
+      - --label
+      - "ing.paperclip.role-owner={{ paperclip_identifier }}"
+      - "{{ paperclip_container_network }}"
+  register: paperclip_network
+  changed_when: paperclip_network.rc == 0
+  failed_when: paperclip_network.rc != 0 and 'already exists' not in paperclip_network.stderr
+
+- name: Install the Paperclip systemd unit
+  ansible.builtin.template:
+    src: systemd/paperclip.service.j2
+    dest: "{{ paperclip_systemd_path }}/{{ paperclip_identifier }}.service"
+    mode: "0644"
+  register: paperclip_unit
+
+- name: Detect pending changes from a previous deployment
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/util/determine_container_staleness.yml"
+
+- name: Publish the restart decision for the service manager
+  ansible.builtin.set_fact:
+    paperclip_restart_necessary: "{{ paperclip_support_files_result.changed or paperclip_unit.changed or paperclip_container_stale }}"
+
+- name: Enable and start Paperclip with its current configuration
+  when: paperclip_manage_service | bool
+  ansible.builtin.systemd_service:
+    name: "{{ paperclip_identifier }}.service"
+    enabled: true
+    daemon_reload: true
+    state: "{{ 'restarted' if paperclip_restart_necessary else 'started' }}"

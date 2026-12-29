@@ -1,0 +1,49 @@
+---
+# Project source code URL: https://github.com/paperclipai/paperclip
+paperclip_enabled: true
+paperclip_identifier: paperclip
+paperclip_base_path: "/{{ paperclip_identifier }}"
+paperclip_data_path: "{{ paperclip_base_path }}/data"
+paperclip_uid: 1000
+paperclip_gid: 1000
+
+# renovate: datasource=docker depName=ghcr.io/paperclipai/paperclip
+paperclip_version: "2026.1221.0"
+paperclip_container_image: "ghcr.io/paperclipai/paperclip:{{ paperclip_version }}"
+
+paperclip_hostname: ""
+paperclip_public_url: "https://{{ paperclip_hostname }}"
+paperclip_deployment_exposure: public
+paperclip_auth_secret: ""
+paperclip_tool_action_signing_secret: ""
+
+paperclip_database_hostname: ""
+paperclip_database_port: 5432
+paperclip_database_name: paperclip
+paperclip_database_username: paperclip
+paperclip_database_password: ""
+paperclip_database_sslmode: disable
+
+paperclip_container_network: "{{ paperclip_identifier }}"
+paperclip_container_additional_networks: "{{ paperclip_container_additional_networks_auto + paperclip_container_additional_networks_custom }}"
+paperclip_container_additional_networks_auto: []
+paperclip_container_additional_networks_custom: []
+paperclip_container_http_host_bind_port: ""
+paperclip_container_labels_traefik_enabled: true
+paperclip_container_labels_traefik_docker_network: "{{ paperclip_container_network }}"
+paperclip_container_labels_traefik_entrypoints: web-secure
+paperclip_container_labels_traefik_tls: true
+paperclip_container_labels_traefik_tls_cert_resolver: default
+
+paperclip_environment_variables_additional: {}
+paperclip_docker_binary: "{{ devture_systemd_docker_base_host_command_docker | default('/usr/bin/docker') }}"
+paperclip_systemd_path: "{{ devture_systemd_docker_base_systemd_path | default('/etc/systemd/system') }}"
+paperclip_systemd_required_services_list: >-
+  {{ paperclip_systemd_required_services_list_default + paperclip_systemd_required_services_list_auto + paperclip_systemd_required_services_list_custom }}
+paperclip_systemd_required_services_list_default: >-
+  {{ [devture_systemd_docker_base_docker_service_name | default('docker.service')] | reject('equalto', '') | list }}
+paperclip_systemd_required_services_list_auto: []
+paperclip_systemd_required_services_list_custom: []
+# Set false when MASH's systemd_service_manager starts and restarts the unit.
+paperclip_manage_service: true
+paperclip_restart_necessary: false

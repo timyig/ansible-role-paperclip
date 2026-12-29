@@ -1,0 +1,11 @@
+traefik.enable={{ paperclip_container_labels_traefik_enabled | bool | lower }}
+{% if paperclip_container_labels_traefik_enabled %}
+traefik.docker.network={{ paperclip_container_labels_traefik_docker_network }}
+traefik.http.routers.{{ paperclip_identifier }}.rule=Host(`{{ paperclip_hostname }}`)
+traefik.http.routers.{{ paperclip_identifier }}.entrypoints={{ paperclip_container_labels_traefik_entrypoints }}
+traefik.http.routers.{{ paperclip_identifier }}.tls={{ paperclip_container_labels_traefik_tls | bool | lower }}
+{% if paperclip_container_labels_traefik_tls and paperclip_container_labels_traefik_tls_cert_resolver %}
+traefik.http.routers.{{ paperclip_identifier }}.tls.certresolver={{ paperclip_container_labels_traefik_tls_cert_resolver }}
+{% endif %}
+traefik.http.services.{{ paperclip_identifier }}.loadbalancer.server.port=3100
+{% endif %}

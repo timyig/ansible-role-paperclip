@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: 2023 Slavi Pantaleev
+# SPDX-FileCopyrightText: 2025 Suguru Hirahara
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+---
+- name: Perform Paperclip installation tasks
+  when: paperclip_enabled | bool
+  tags:
+    - setup-all
+    - setup-paperclip
+    - install-all
+    - install-paperclip
+  block:
+    - name: Validate Paperclip configuration
+      ansible.builtin.include_tasks: "{{ role_path }}/tasks/validate_config.yml"
+    - name: Install Paperclip
+      ansible.builtin.include_tasks: "{{ role_path }}/tasks/install.yml"
+
+- name: Perform Paperclip uninstallation tasks
+  when: not paperclip_enabled | bool
+  tags:
+    - setup-all
+    - setup-paperclip
+  block:
+    - name: Uninstall Paperclip
+      ansible.builtin.include_tasks: "{{ role_path }}/tasks/uninstall.yml"

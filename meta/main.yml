@@ -1,0 +1,14 @@
+---
+galaxy_info:
+  author: timyig
+  namespace: timyig
+  role_name: paperclip
+  description: Install the Paperclip orchestration server using Docker and systemd
+  license: AGPL-3.0-or-later
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Debian
+      versions: [all]
+    - name: Ubuntu
+      versions: [all]
+dependencies: []

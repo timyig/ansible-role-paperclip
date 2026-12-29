@@ -1,0 +1,37 @@
+[Unit]
+Description=Paperclip agent orchestration server ({{ paperclip_identifier }})
+{% for service in paperclip_systemd_required_services_list %}
+Requires={{ service }}
+After={{ service }}
+{% endfor %}
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=10
+TimeoutStopSec=110
+ExecStartPre=-{{ paperclip_docker_binary }} rm -f {{ paperclip_identifier }}
+ExecStartPre={{ paperclip_docker_binary }} create \
+    --name {{ paperclip_identifier }} \
+    --user {{ paperclip_uid }}:{{ paperclip_gid }} \
+    --cap-drop ALL \
+    --security-opt no-new-privileges \
+    --pids-limit 2048 \
+    --stop-timeout 90 \
+    --network {{ paperclip_container_network }} \
+{% if paperclip_container_http_host_bind_port %}
+    --publish {{ paperclip_container_http_host_bind_port }}:3100 \
+{% endif %}
+    "--env-file={{ paperclip_base_path }}/env" \
+    "--label-file={{ paperclip_base_path }}/labels" \
+    "--mount=type=bind,src={{ paperclip_data_path }},dst=/paperclip" \
+    {{ paperclip_container_image }}
+{% for network in paperclip_container_additional_networks | unique if network != paperclip_container_network %}
+ExecStartPre={{ paperclip_docker_binary }} network connect {{ network }} {{ paperclip_identifier }}
+{% endfor %}
+ExecStart={{ paperclip_docker_binary }} start --attach {{ paperclip_identifier }}
+ExecStop={{ paperclip_docker_binary }} stop --time 90 {{ paperclip_identifier }}
+ExecStopPost=-{{ paperclip_docker_binary }} rm {{ paperclip_identifier }}
+
+[Install]
+WantedBy=multi-user.target
