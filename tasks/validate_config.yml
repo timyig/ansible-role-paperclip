@@ -6,44 +6,132 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 ---
-- name: Validate Paperclip identifiers, storage and public origin
-  ansible.builtin.assert:
-    that:
-      - paperclip_identifier is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*$')
-      - paperclip_uid | int > 0
-      - paperclip_gid | int > 0
-      - paperclip_public_url is match('^https?://[a-zA-Z0-9.-]+(:[0-9]+)?$')
-      - paperclip_deployment_exposure in ['private', 'public']
-      - paperclip_deployment_exposure != 'public' or paperclip_public_url.startswith('https://')
-      - not paperclip_container_labels_traefik_enabled or paperclip_hostname == (paperclip_public_url | urlsplit('hostname'))
-      - paperclip_database_hostname is match('^([a-zA-Z0-9.-]+|\[[0-9a-fA-F:]+\])$')
-      - paperclip_database_port | int > 0 and paperclip_database_port | int < 65536
-      - paperclip_database_sslmode in ['disable', 'prefer', 'require', 'verify-ca', 'verify-full']
-      - paperclip_database_username | length > 0 and paperclip_database_name | length > 0
-      - paperclip_container_network is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*$')
-      - paperclip_container_network not in ['host', 'bridge', 'none']
-      - paperclip_container_additional_networks | reject('match', '^[a-zA-Z0-9][a-zA-Z0-9_.-]*$') | list | length == 0
-    fail_msg: Check the Paperclip hostname, public URL, network and database settings.
+- name: Fail if required Paperclip settings are missing
+  ansible.builtin.fail:
+    msg: "Define the required setting {{ item }}."
+  when: lookup('ansible.builtin.vars', item, default='') | default('', true) | string | length == 0
+  loop:
+    - paperclip_identifier
+    - paperclip_uid
+    - paperclip_gid
+    - paperclip_public_url
+    - paperclip_database_hostname
+    - paperclip_database_username
+    - paperclip_database_name
+    - paperclip_database_password
+    - paperclip_auth_secret
+    - paperclip_tool_action_signing_secret
 
-- name: Require independent single-line signing secrets and a database password
-  no_log: true
-  ansible.builtin.assert:
-    that:
-      - paperclip_auth_secret | length >= 32
-      - paperclip_tool_action_signing_secret | length >= 32
-      - paperclip_auth_secret != paperclip_tool_action_signing_secret
-      - paperclip_auth_secret is not search('[\r\n]')
-      - paperclip_tool_action_signing_secret is not search('[\r\n]')
-      - paperclip_database_password | length > 0
+- name: Check the service identifier
+  ansible.builtin.fail:
+    msg: "paperclip_identifier must start with a letter or digit and contain only letters, digits, dots, underscores or hyphens."
+  when: paperclip_identifier is not match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*$')
 
-- name: Validate additional container environment entries
-  no_log: true
-  ansible.builtin.assert:
-    that:
-      - item.key is match('^[A-Za-z_][A-Za-z0-9_]*$')
-      - item.value | string is not search('[\r\n]')
-      - >-
-        item.key not in ['DATABASE_URL', 'BETTER_AUTH_SECRET', 'PAPERCLIP_TOOL_ACTION_SIGNING_SECRET',
-        'PAPERCLIP_DEPLOYMENT_MODE', 'PAPERCLIP_DEPLOYMENT_EXPOSURE', 'PAPERCLIP_PUBLIC_URL', 'PAPERCLIP_HOME',
-        'PORT', 'HOST', 'SERVE_UI', 'USER_UID', 'USER_GID']
-  loop: "{{ paperclip_environment_variables_additional | dict2items }}"
+- name: Require a non-root application user and group
+  ansible.builtin.fail:
+    msg: "{{ item }} must be a positive integer."
+  when: lookup('ansible.builtin.vars', item) | string is not match('^[1-9][0-9]*$')
+  loop:
+    - paperclip_uid
+    - paperclip_gid
+
+- name: Check the browser origin
+  ansible.builtin.fail:
+    msg: "paperclip_public_url must be an HTTP or HTTPS origin without a path or trailing slash. Set paperclip_hostname if using the default URL."
+  when: paperclip_public_url is not match('^https?://[a-zA-Z0-9.-]+(:[0-9]+)?$')
+
+- name: Check the deployment exposure
+  ansible.builtin.fail:
+    msg: "paperclip_deployment_exposure must be private or public."
+  when: paperclip_deployment_exposure not in ['private', 'public']
+
+- name: Require HTTPS for public deployments
+  ansible.builtin.fail:
+    msg: "paperclip_public_url must start with https:// when paperclip_deployment_exposure is public."
+  when: paperclip_deployment_exposure == 'public' and not paperclip_public_url.startswith('https://')
+
+- name: Check the Traefik host rule
+  ansible.builtin.fail:
+    msg: "paperclip_hostname must match the hostname in paperclip_public_url when Traefik is enabled."
+  when: paperclip_container_labels_traefik_enabled | bool and paperclip_hostname != (paperclip_public_url | urlsplit('hostname'))
+
+- name: Check the database host
+  ansible.builtin.fail:
+    msg: "paperclip_database_hostname must be a hostname, IPv4 address or bracketed IPv6 address."
+  when: paperclip_database_hostname is not match('^([a-zA-Z0-9.-]+|\[[0-9a-fA-F:]+\])$')
+
+- name: Check the database port
+  ansible.builtin.fail:
+    msg: "paperclip_database_port must be an integer between 1 and 65535."
+  when: paperclip_database_port | string is not match('^[0-9]+$') or not 1 <= paperclip_database_port | int <= 65535
+
+- name: Check the database TLS mode
+  ansible.builtin.fail:
+    msg: "paperclip_database_sslmode must be disable, prefer, require, verify-ca or verify-full."
+  when: paperclip_database_sslmode not in ['disable', 'prefer', 'require', 'verify-ca', 'verify-full']
+
+- name: Check the bridge name
+  ansible.builtin.fail:
+    msg: "paperclip_container_network must start with a letter or digit and contain only letters, digits, dots, underscores or hyphens."
+  when: paperclip_container_network is not match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*$')
+
+- name: Reject built-in Docker networks
+  ansible.builtin.fail:
+    msg: "paperclip_container_network cannot be host, bridge or none."
+  when: paperclip_container_network in ['host', 'bridge', 'none']
+
+- name: Check additional network names
+  ansible.builtin.fail:
+    msg: "paperclip_container_additional_networks must contain valid Docker network names."
+  when: paperclip_container_additional_networks | reject('match', '^[a-zA-Z0-9][a-zA-Z0-9_.-]*$') | list | length > 0
+
+# Only iterate over names. Ansible prints loop items even when a task fails.
+- name: Check the length of each signing secret
+  ansible.builtin.fail:
+    msg: "{{ item }} must be a string of at least 32 characters."
+  vars:
+    secret: "{{ lookup('ansible.builtin.vars', item) }}"
+  when: secret is not string or secret | length < 32
+  loop:
+    - paperclip_auth_secret
+    - paperclip_tool_action_signing_secret
+
+- name: Reject multiline signing secrets
+  ansible.builtin.fail:
+    msg: "{{ item }} must be a single line."
+  when: lookup('ansible.builtin.vars', item) is search('[\r\n]')
+  loop:
+    - paperclip_auth_secret
+    - paperclip_tool_action_signing_secret
+
+- name: Require independent signing secrets
+  ansible.builtin.fail:
+    msg: "paperclip_auth_secret and paperclip_tool_action_signing_secret must be different."
+  when: paperclip_auth_secret == paperclip_tool_action_signing_secret
+
+- name: Check additional environment variable syntax
+  ansible.builtin.fail:
+    msg: "paperclip_environment_variables_additional_variables must be a string with one KEY=value per line."
+  when: >-
+    paperclip_environment_variables_additional_variables is not string or
+    paperclip_environment_variables_additional_variables.split('\n')
+    | reject('match', '^([A-Za-z_][A-Za-z0-9_]*=[^\r\n]*)?\r?$') | list | length > 0
+
+- name: Prevent overrides of role-managed environment variables
+  ansible.builtin.fail:
+    msg: "paperclip_environment_variables_additional_variables cannot override {{ item }}."
+  when: paperclip_environment_variables_additional_variables is search('(?m)^' ~ item ~ '=')
+  loop:
+    - DATABASE_URL
+    - BETTER_AUTH_SECRET
+    - PAPERCLIP_TOOL_ACTION_SIGNING_SECRET
+    - PAPERCLIP_DEPLOYMENT_MODE
+    - PAPERCLIP_DEPLOYMENT_EXPOSURE
+    - PAPERCLIP_PUBLIC_URL
+    - PAPERCLIP_HOME
+    - PAPERCLIP_TELEMETRY_DISABLED
+    - PORT
+    - HOST
+    - SERVE_UI
+    - USER_UID
+    - USER_GID

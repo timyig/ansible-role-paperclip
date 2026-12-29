@@ -19,6 +19,9 @@
     paperclip_container_http_host_bind_port: "127.0.0.1:{{ paperclip_test_port }}"
     paperclip_deployment_exposure: private
     paperclip_container_labels_traefik_enabled: false
+    paperclip_container_labels_additional_labels_custom: ["test.paperclip.fixture=true"]
+    paperclip_environment_variables_additional_variables: |
+      TEST_VALUE=BETTER_AUTH_TRUSTED_ORIGINS=not-an-override
     paperclip_database_hostname: "{{ paperclip_identifier }}-db"
     paperclip_container_additional_networks_custom: ["{{ paperclip_identifier }}-backend"]
     paperclip_auth_secret: "{{ fixture_secrets[0] }}"
@@ -99,6 +102,25 @@
           register: first_container
           changed_when: false
 
+        - name: Check the log driver and custom label with Traefik disabled
+          ansible.builtin.command:
+            argv:
+              - docker
+              - inspect
+              - --format
+              - "{{ '{{.HostConfig.LogConfig.Type}} {{index .Config.Labels \"test.paperclip.fixture\"}}' }}"
+              - "{{ paperclip_identifier }}"
+          register: container_options
+          failed_when: container_options.rc != 0 or container_options.stdout != 'none true'
+          changed_when: false
+
+        - name: Check default telemetry and trusted origin despite a similar value
+          ansible.builtin.command:
+            argv: [docker, exec, "{{ paperclip_identifier }}", printenv, PAPERCLIP_TELEMETRY_DISABLED, BETTER_AUTH_TRUSTED_ORIGINS]
+          register: default_environment
+          failed_when: default_environment.rc != 0 or default_environment.stdout_lines != ['1', paperclip_public_url]
+          changed_when: false
+
         - name: Apply the same role again
           ansible.builtin.include_role:
             name: "{{ playbook_dir | dirname | basename }}"
@@ -154,8 +176,9 @@
           ansible.builtin.include_role:
             name: "{{ playbook_dir | dirname | basename }}"
           vars:
-            paperclip_environment_variables_additional:
-              TZ: UTC
+            paperclip_environment_variables_additional_variables: |
+              TZ=UTC
+              BETTER_AUTH_TRUSTED_ORIGINS={{ paperclip_public_url }},https://example.test
 
         - name: Verify container replacement
           ansible.builtin.command:
@@ -178,6 +201,13 @@
             - (session_result.json.user.id | default('')) == claim.json.userId
           retries: 90
           delay: 2
+
+        - name: Verify an explicit origin list replaces the generated line
+          ansible.builtin.command:
+            argv: [grep, '^BETTER_AUTH_TRUSTED_ORIGINS=', "{{ paperclip_base_path }}/env"]
+          register: origin_lines
+          failed_when: origin_lines.rc != 0 or origin_lines.stdout_lines != ['BETTER_AUTH_TRUSTED_ORIGINS=' ~ paperclip_public_url ~ ',https://example.test']
+          changed_when: false
 
         - name: Verify application data survived replacement
           ansible.builtin.command:

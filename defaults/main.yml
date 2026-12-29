@@ -38,13 +38,27 @@ paperclip_container_additional_networks: "{{ paperclip_container_additional_netw
 paperclip_container_additional_networks_auto: []
 paperclip_container_additional_networks_custom: []
 paperclip_container_http_host_bind_port: ""
+paperclip_container_additional_volumes: "{{ paperclip_container_additional_volumes_auto + paperclip_container_additional_volumes_custom }}"
+paperclip_container_additional_volumes_auto: []
+paperclip_container_additional_volumes_custom: []
+paperclip_container_extra_arguments: "{{ paperclip_container_extra_arguments_auto + paperclip_container_extra_arguments_custom }}"
+paperclip_container_extra_arguments_auto: []
+paperclip_container_extra_arguments_custom: []
+
 paperclip_container_labels_traefik_enabled: true
 paperclip_container_labels_traefik_docker_network: "{{ paperclip_container_network }}"
 paperclip_container_labels_traefik_entrypoints: web-secure
 paperclip_container_labels_traefik_tls: "{{ paperclip_container_labels_traefik_entrypoints != 'web' }}"
-paperclip_container_labels_traefik_tls_cert_resolver: default
+paperclip_container_labels_traefik_tls_certResolver: default  # noqa var-naming
+paperclip_container_labels_additional_labels: "{{ paperclip_container_labels_additional_labels_auto + paperclip_container_labels_additional_labels_custom }}"
+paperclip_container_labels_additional_labels_auto: []
+paperclip_container_labels_additional_labels_custom: []
 
-paperclip_environment_variables_additional: {}
+paperclip_environment_variable_telemetry_disabled: true
+# One KEY=value per line. The role reserves the keys managed by templates/env.j2,
+# except BETTER_AUTH_TRUSTED_ORIGINS, which can be overridden here.
+paperclip_environment_variables_additional_variables: ""
+
 paperclip_docker_binary: "{{ devture_systemd_docker_base_host_command_docker | default('/usr/bin/docker') }}"
 paperclip_systemd_path: "{{ devture_systemd_docker_base_systemd_path | default('/etc/systemd/system') }}"
 paperclip_systemd_required_services_list: >-
@@ -53,6 +67,9 @@ paperclip_systemd_required_services_list_default: >-
   {{ [devture_systemd_docker_base_docker_service_name | default('docker.service')] | reject('equalto', '') | list }}
 paperclip_systemd_required_services_list_auto: []
 paperclip_systemd_required_services_list_custom: []
+paperclip_systemd_wanted_services_list: "{{ paperclip_systemd_wanted_services_list_auto + paperclip_systemd_wanted_services_list_custom }}"
+paperclip_systemd_wanted_services_list_auto: []
+paperclip_systemd_wanted_services_list_custom: []
 # Set false when MASH's systemd_service_manager starts and restarts the unit.
 paperclip_manage_service: true
 paperclip_restart_necessary: false

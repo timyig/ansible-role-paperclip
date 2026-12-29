@@ -7,13 +7,16 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 #}
 
 traefik.enable={{ paperclip_container_labels_traefik_enabled | bool | lower }}
-{% if paperclip_container_labels_traefik_enabled %}
+{% if paperclip_container_labels_traefik_enabled | bool %}
 traefik.docker.network={{ paperclip_container_labels_traefik_docker_network }}
 traefik.http.routers.{{ paperclip_identifier }}.rule=Host(`{{ paperclip_hostname }}`)
 traefik.http.routers.{{ paperclip_identifier }}.entrypoints={{ paperclip_container_labels_traefik_entrypoints }}
 traefik.http.routers.{{ paperclip_identifier }}.tls={{ paperclip_container_labels_traefik_tls | bool | lower }}
-{% if paperclip_container_labels_traefik_tls and paperclip_container_labels_traefik_tls_cert_resolver %}
-traefik.http.routers.{{ paperclip_identifier }}.tls.certresolver={{ paperclip_container_labels_traefik_tls_cert_resolver }}
+{% if paperclip_container_labels_traefik_tls | bool and paperclip_container_labels_traefik_tls_certResolver %}
+traefik.http.routers.{{ paperclip_identifier }}.tls.certResolver={{ paperclip_container_labels_traefik_tls_certResolver }}
 {% endif %}
 traefik.http.services.{{ paperclip_identifier }}.loadbalancer.server.port=3100
 {% endif %}
+{% for label in paperclip_container_labels_additional_labels %}
+{{ label }}
+{% endfor %}

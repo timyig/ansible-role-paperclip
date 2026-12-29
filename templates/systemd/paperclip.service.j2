@@ -13,6 +13,9 @@ Description=Paperclip agent orchestration server ({{ paperclip_identifier }})
 Requires={{ service }}
 After={{ service }}
 {% endfor %}
+{% for service in paperclip_systemd_wanted_services_list %}
+Wants={{ service }}
+{% endfor %}
 
 [Service]
 Type=simple
@@ -35,6 +38,12 @@ ExecStartPre={{ paperclip_docker_binary }} create \
     "--env-file={{ paperclip_base_path }}/env" \
     "--label-file={{ paperclip_base_path }}/labels" \
     "--mount=type=bind,src={{ paperclip_data_path }},dst=/paperclip" \
+{% for volume in paperclip_container_additional_volumes %}
+    "--mount=type={{ volume.type | default('bind' if '/' in volume.src else 'volume') }},src={{ volume.src }},dst={{ volume.dst }}{{ (',' ~ volume.options) if volume.options | default('') else '' }}" \
+{% endfor %}
+{% for arg in paperclip_container_extra_arguments %}
+    {{ arg }} \
+{% endfor %}
     {{ paperclip_container_image }}
 {% for network in paperclip_container_additional_networks | unique if network != paperclip_container_network %}
 ExecStartPre={{ paperclip_docker_binary }} network connect {{ network }} {{ paperclip_identifier }}

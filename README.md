@@ -39,7 +39,13 @@ For an initial deployment on a server with PostgreSQL in an existing Docker netw
 
 Connect from your workstation with `ssh -L 3100:127.0.0.1:3100 your-server`, open `http://localhost:3100`, sign up, and choose **Claim this instance**. Keep the route restricted to the intended administrator during this step. Paperclip allows the first signed-in user to claim a fresh instance in private mode.
 
-If you use a different local port, set `paperclip_public_url` to the exact origin you open in the browser. The role adds it to Better Auth's trusted origins because Paperclip rewrites loopback URLs to its internal port. If you override `BETTER_AUTH_TRUSTED_ORIGINS` in `paperclip_environment_variables_additional`, include that origin in your comma-separated list.
+If you use a different local port, set `paperclip_public_url` to the exact origin you open in the browser. The role adds it to Better Auth's trusted origins because Paperclip rewrites loopback URLs to its internal port. If you override `BETTER_AUTH_TRUSTED_ORIGINS`, include that origin in your comma-separated list. Supply extra variables as one `KEY=value` per line.
+
+```yaml
+paperclip_environment_variables_additional_variables: |
+  TZ=UTC
+  BETTER_AUTH_TRUSTED_ORIGINS=http://localhost:3100,https://paperclip.example.org
+```
 
 After the claim, assign the intended HTTPS origin and rerun the role. For Traefik on an existing network named `traefik`, replace the corresponding values in the play with:
 
@@ -53,10 +59,11 @@ paperclip_container_labels_traefik_docker_network: traefik
 paperclip_container_additional_networks_custom: [postgres, traefik]
 ```
 
-The default router uses the `web-secure` entrypoint and the `default` certificate resolver. Set these to match your proxy. A private instance can stay on the loopback configuration. Configure agent accounts and credentials in Paperclip after sign-in. [Upstream Docker guide](https://github.com/paperclipai/paperclip/blob/v2026.1221.0/doc/DOCKER.md)
+The default router uses the `web-secure` entrypoint and the `default` certificate resolver. Set `paperclip_container_labels_traefik_tls_certResolver` to an empty string to omit the resolver label. The `web` entrypoint defaults to HTTP. A private instance can stay on loopback. Configure agent accounts and credentials in Paperclip after sign-in. [Upstream Docker guide](https://github.com/paperclipai/paperclip/blob/v2026.1221.0/doc/DOCKER.md)
 
 ## Operations
 
+- The role disables telemetry by default. Set `paperclip_environment_variable_telemetry_disabled: false` to use the upstream default.
 - Check readiness with `curl --fail http://localhost:3100/api/health` during bootstrap. The ready response contains `"status":"ok"`. Inspect service logs with `journalctl -u paperclip.service`.
 - Back up PostgreSQL and the entire `paperclip_data_path` (default `/paperclip/data` on the host), including the local secrets key. Keep the signing secrets with the recovery credentials.
 - To upgrade, set `paperclip_version` and rerun the role after backing up. The role recreates the container when the image or configuration changes.
