@@ -34,7 +34,7 @@
 
 - name: Pull the selected Paperclip image
   ansible.builtin.command:
-    argv: ["{{ paperclip_docker_binary }}", pull, "{{ paperclip_container_image }}"]
+    cmd: "{{ paperclip_docker_binary }} pull {{ paperclip_container_image | quote }}"
   register: paperclip_image_pull
   changed_when: "'Downloaded newer image' in paperclip_image_pull.stdout"
   retries: 3
@@ -43,13 +43,12 @@
 
 - name: Create the Paperclip bridge network if missing
   ansible.builtin.command:
-    argv:
-      - "{{ paperclip_docker_binary }}"
-      - network
-      - create
-      - --label
-      - "ing.paperclip.role-owner={{ paperclip_identifier }}"
-      - "{{ paperclip_container_network }}"
+    cmd: >-
+      {{ paperclip_docker_binary }} network create
+      {% if devture_systemd_docker_base_ipv6_enabled | default(false) | bool %}--ipv6{% endif %}
+      {{ devture_systemd_docker_base_container_networks_driver_options_string | default('') }}
+      --label ing.paperclip.role-owner={{ paperclip_identifier }}
+      {{ paperclip_container_network | quote }}
   register: paperclip_network
   changed_when: paperclip_network.rc == 0
   failed_when: paperclip_network.rc != 0 and 'already exists' not in paperclip_network.stderr

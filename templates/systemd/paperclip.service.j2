@@ -22,6 +22,7 @@ TimeoutStopSec=110
 ExecStartPre=-{{ paperclip_docker_binary }} rm -f {{ paperclip_identifier }}
 ExecStartPre={{ paperclip_docker_binary }} create \
     --name {{ paperclip_identifier }} \
+    --log-driver=none \
     --user {{ paperclip_uid }}:{{ paperclip_gid }} \
     --cap-drop ALL \
     --security-opt no-new-privileges \

@@ -9,6 +9,7 @@
   become: true
   gather_facts: false
   vars:
+    devture_systemd_docker_base_host_command_docker: /usr/bin/env docker
     paperclip_test_port: 18131
     # tempfile may generate underscores, which are invalid in the database hostname.
     paperclip_identifier: "{{ fixture.path | basename | lower | replace('_', '-') }}"
@@ -48,6 +49,13 @@
 
     - name: Deploy and verify the fixture
       block:
+        - name: Uninstall an absent instance with no Docker command available
+          ansible.builtin.include_role:
+            name: "{{ playbook_dir | dirname | basename }}"
+          vars:
+            paperclip_enabled: false
+            paperclip_docker_binary: /bin/false
+
         - name: Create the private database network
           ansible.builtin.command:
             argv: [docker, network, create, "{{ paperclip_identifier }}-backend"]
@@ -186,6 +194,18 @@
           ansible.builtin.stat:
             path: "{{ paperclip_base_path }}/data/role-smoke-marker"
           register: marker
+
+        - name: Verify that uninstall reported the retained data directory
+          ansible.builtin.assert:
+            that:
+              - (paperclip_base_path ~ '/data') in (devture_playbook_runtime_messages_list | default([]) | join(' '))
+
+        - name: Verify the role-owned network was removed
+          ansible.builtin.command:
+            argv: [docker, network, ls, --format, "{{ '{{.Name}}' }}"]
+          register: remaining_networks
+          changed_when: false
+          failed_when: remaining_networks.rc != 0 or paperclip_identifier in remaining_networks.stdout_lines
 
         - name: Verify the fixture stopped and the retained data is readable
           ansible.builtin.command:

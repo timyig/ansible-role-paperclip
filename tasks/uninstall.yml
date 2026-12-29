@@ -10,41 +10,62 @@
     path: "{{ paperclip_systemd_path }}/{{ paperclip_identifier }}.service"
   register: paperclip_installed_unit
 
-- name: Stop and disable the installed Paperclip service
+- name: Uninstall the existing Paperclip service
   when: paperclip_installed_unit.stat.exists
-  ansible.builtin.systemd_service:
-    name: "{{ paperclip_identifier }}.service"
-    enabled: false
-    state: stopped
+  block:
+    - name: Stop and disable the installed Paperclip service
+      ansible.builtin.systemd_service:
+        name: "{{ paperclip_identifier }}.service"
+        enabled: false
+        state: stopped
 
-- name: Remove the unit and generated configuration
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: absent
-  loop:
-    - "{{ paperclip_systemd_path }}/{{ paperclip_identifier }}.service"
-    - "{{ paperclip_base_path }}/env"
-    - "{{ paperclip_base_path }}/labels"
-  notify: Reload systemd after removing Paperclip
+    - name: Find the bridge owned by this Paperclip installation
+      ansible.builtin.command:
+        cmd: >-
+          {{ paperclip_docker_binary }} network ls
+          --filter {{ ('label=ing.paperclip.role-owner=' ~ paperclip_identifier) | quote }}
+          --format '{{ '{{.Name}}' }}'
+      register: paperclip_owned_networks
+      changed_when: false
 
-- name: Finish unloading the removed unit
-  ansible.builtin.meta: flush_handlers
+    - name: Remove the owned bridge network
+      when: paperclip_container_network in paperclip_owned_networks.stdout_lines
+      ansible.builtin.command:
+        cmd: "{{ paperclip_docker_binary }} network rm {{ paperclip_container_network | quote }}"
+      changed_when: true
 
-- name: Find the bridge owned by this Paperclip installation
-  ansible.builtin.command:
-    argv:
-      - "{{ paperclip_docker_binary }}"
-      - network
-      - ls
-      - --filter
-      - "label=ing.paperclip.role-owner={{ paperclip_identifier }}"
-      - --format
-      - "{{ '{{.Name}}' }}"
-  register: paperclip_owned_networks
-  changed_when: false
+    - name: Remove the generated configuration and unit
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ paperclip_base_path }}/env"
+        - "{{ paperclip_base_path }}/labels"
+        - "{{ paperclip_systemd_path }}/{{ paperclip_identifier }}.service"
+      notify: Reload systemd after removing Paperclip
 
-- name: Remove the owned bridge network
-  when: paperclip_container_network in paperclip_owned_networks.stdout_lines
-  ansible.builtin.command:
-    argv: ["{{ paperclip_docker_binary }}", network, rm, "{{ paperclip_container_network }}"]
-  changed_when: true
+    - name: Finish unloading the removed unit
+      ansible.builtin.meta: flush_handlers
+
+    - name: Remove only empty Paperclip directories
+      ansible.builtin.command:
+        cmd: "rmdir -- {{ item | quote }}"
+        removes: "{{ item }}"
+      loop:
+        - "{{ paperclip_data_path }}"
+        - "{{ paperclip_base_path }}"
+      register: paperclip_directory_removal
+      changed_when: paperclip_directory_removal.rc == 0
+      failed_when: false
+
+    - name: Check for retained Paperclip data
+      ansible.builtin.stat:
+        path: "{{ paperclip_data_path }}"
+      register: paperclip_retained_data
+
+    - name: Report the location of retained Paperclip data
+      when: paperclip_retained_data.stat.exists
+      ansible.builtin.set_fact:
+        devture_playbook_runtime_messages_list: >-
+          {{ devture_playbook_runtime_messages_list | default([])
+             + ['Paperclip was uninstalled. Application data remains in ' ~ paperclip_data_path ~ '.'] }}

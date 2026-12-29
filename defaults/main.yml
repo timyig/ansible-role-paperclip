@@ -41,7 +41,7 @@ paperclip_container_http_host_bind_port: ""
 paperclip_container_labels_traefik_enabled: true
 paperclip_container_labels_traefik_docker_network: "{{ paperclip_container_network }}"
 paperclip_container_labels_traefik_entrypoints: web-secure
-paperclip_container_labels_traefik_tls: true
+paperclip_container_labels_traefik_tls: "{{ paperclip_container_labels_traefik_entrypoints != 'web' }}"
 paperclip_container_labels_traefik_tls_cert_resolver: default
 
 paperclip_environment_variables_additional: {}
