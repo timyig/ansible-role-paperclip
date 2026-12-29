@@ -33,6 +33,8 @@ For an initial deployment on a server with PostgreSQL in an existing Docker netw
 
 Connect from your workstation with `ssh -L 3100:127.0.0.1:3100 your-server`, open `http://localhost:3100`, sign up, and choose **Claim this instance**. Keep the route restricted to the intended administrator during this step. Paperclip allows the first signed-in user to claim a fresh instance in private mode.
 
+If you use a different local port, set `paperclip_public_url` to the exact origin you open in the browser. The role adds it to Better Auth's trusted origins because Paperclip rewrites loopback URLs to its internal port. If you override `BETTER_AUTH_TRUSTED_ORIGINS` in `paperclip_environment_variables_additional`, include that origin in your comma-separated list.
+
 After the claim, assign the intended HTTPS origin and rerun the role. For Traefik on an existing network named `traefik`, replace the corresponding values in the play with:
 
 ```yaml
@@ -66,7 +68,9 @@ export ANSIBLE_ROLES_PATH="$(dirname "$PWD")"
 ansible-playbook -i 'test-vm,' tests/smoke.yml
 ```
 
-The test creates a temporary database and application instance, signs up a local user, claims the instance, reapplies the role, changes the configuration, verifies persistence across container replacement, and exercises uninstall. It publishes only to the VM's loopback interface on port 18131. Override `paperclip_test_port` if needed.
+The test checks authenticated health and verifies that reapplying the role keeps the same container. It signs up the first administrator, claims the instance, and checks the administrator's ID in PostgreSQL. A configuration change replaces the container. The test reuses the original session cookie and checks a file on the data mount. After uninstall, it verifies that the file and administrator row remain before deleting the test fixtures.
+
+The test publishes only to the VM's loopback interface on port 18131. Override `paperclip_test_port` if needed.
 
 ## License and credits
 

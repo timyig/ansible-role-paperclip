@@ -6,7 +6,8 @@
   gather_facts: false
   vars:
     paperclip_test_port: 18131
-    paperclip_identifier: "{{ fixture.path | basename | lower }}"
+    # tempfile may generate underscores, which are invalid in the database hostname.
+    paperclip_identifier: "{{ fixture.path | basename | lower | replace('_', '-') }}"
     paperclip_base_path: "{{ fixture.path }}/instance"
     paperclip_public_url: "http://localhost:{{ paperclip_test_port }}"
     paperclip_hostname: localhost
@@ -20,6 +21,15 @@
     # Reserved URL characters exercise the database connection string template.
     paperclip_database_password: "{{ fixture_secrets[2] }}@/:#%"
     test_admin_email: admin@example.test
+    test_admin_lookup:
+      - docker
+      - exec
+      - "{{ paperclip_database_hostname }}"
+      - psql
+      - -U
+      - paperclip
+      - -Atc
+      - "SELECT user_id FROM instance_user_roles WHERE role = 'instance_admin'"
   tasks:
     - name: Allocate a private test directory
       ansible.builtin.tempfile:
@@ -85,7 +95,7 @@
           ansible.builtin.command:
             argv: [docker, inspect, --format, "{{ '{{.Id}}' }}", "{{ paperclip_identifier }}"]
           register: second_container
-          failed_when: second_container.stdout != first_container.stdout or paperclip_restart_necessary
+          failed_when: second_container.rc != 0 or second_container.stdout != first_container.stdout or paperclip_restart_necessary
           changed_when: false
 
         - name: Sign up a local admin candidate
@@ -114,19 +124,11 @@
               Origin: "{{ paperclip_public_url }}"
               Cookie: "{{ signup.cookies_string }}"
           register: claim
-          failed_when: not (claim.json.claimed | default(false))
+          failed_when: claim.status != 200 or not (claim.json.claimed | default(false)) or claim.json.userId != signup.json.user.id
 
         - name: Verify that the claimed administrator is stored in PostgreSQL
           ansible.builtin.command:
-            argv:
-              - docker
-              - exec
-              - "{{ paperclip_database_hostname }}"
-              - psql
-              - -U
-              - paperclip
-              - -Atc
-              - "SELECT user_id FROM instance_user_roles WHERE role = 'instance_admin'"
+            argv: "{{ test_admin_lookup }}"
           register: database_admin
           failed_when: database_admin.rc != 0 or database_admin.stdout != claim.json.userId
           changed_when: false
@@ -159,7 +161,9 @@
             headers:
               Cookie: "{{ signup.cookies_string }}"
           register: session_result
-          until: (session_result.json.user.email | default('')) == test_admin_email
+          until:
+            - (session_result.json.user.email | default('')) == test_admin_email
+            - (session_result.json.user.id | default('')) == claim.json.userId
           retries: 90
           delay: 2
 
@@ -183,7 +187,14 @@
           ansible.builtin.command:
             argv: [docker, ps, -aq, --filter, "name=^/{{ paperclip_identifier }}$"]
           register: leftover
-          failed_when: leftover.stdout | length > 0 or not marker.stat.exists
+          failed_when: leftover.rc != 0 or leftover.stdout | length > 0 or not marker.stat.exists or not marker.stat.readable
+          changed_when: false
+
+        - name: Verify uninstall retained the same administrator in PostgreSQL
+          ansible.builtin.command:
+            argv: "{{ test_admin_lookup }}"
+          register: retained_admin
+          failed_when: retained_admin.rc != 0 or retained_admin.stdout != database_admin.stdout
           changed_when: false
 
       always:
