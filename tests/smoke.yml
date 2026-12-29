@@ -116,6 +116,21 @@
           register: claim
           failed_when: not (claim.json.claimed | default(false))
 
+        - name: Verify that the claimed administrator is stored in PostgreSQL
+          ansible.builtin.command:
+            argv:
+              - docker
+              - exec
+              - "{{ paperclip_database_hostname }}"
+              - psql
+              - -U
+              - paperclip
+              - -Atc
+              - "SELECT user_id FROM instance_user_roles WHERE role = 'instance_admin'"
+          register: database_admin
+          failed_when: database_admin.rc != 0 or database_admin.stdout != claim.json.userId
+          changed_when: false
+
         - name: Write a marker through the application user's data mount
           ansible.builtin.command:
             argv: [docker, exec, "{{ paperclip_identifier }}", touch, /paperclip/role-smoke-marker]
