@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Timur Yigit
+
+SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+
 # Ansible role for Paperclip
 
 Run the [Paperclip](https://github.com/paperclipai/paperclip) server in Docker, managed by systemd. The role pins the upstream image to `ghcr.io/paperclipai/paperclip:2026.1221.0`, runs it as UID/GID 1000, and mounts persistent storage at `/paperclip`. The role accepts a PostgreSQL connection and can register the web UI with Traefik.
@@ -74,4 +80,4 @@ The test publishes only to the VM's loopback interface on port 18131. Override `
 
 ## License and credits
 
-AGPL-3.0-or-later. The task layout and stale-container detection derive from the [MASH Docmost role at a447dff](https://github.com/mother-of-all-self-hosting/ansible-role-docmost/tree/a447dfffe06645c826c2b50eed46777b9f1c5275). Those files retain their upstream copyright notices.
+This role is licensed under [AGPL-3.0-or-later](LICENSE). The defaults, tasks, templates and development tools build on the [MASH Docmost role at a447dff](https://github.com/mother-of-all-self-hosting/ansible-role-docmost/tree/a447dfffe06645c826c2b50eed46777b9f1c5275). Derived files retain their upstream SPDX notices alongside the Paperclip attribution. [REUSE.toml](REUSE.toml) identifies the configuration files distributed under CC0-1.0.

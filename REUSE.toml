@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: 2025 Suguru Hirahara
+# SPDX-FileCopyrightText: 2026 Timur Yigit
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+version = 1
+
+# Shared configuration files without inline notices.
+[[annotations]]
+path = [
+    ".ansible-lint",
+    ".github/renovate.json",
+    ".gitignore",
+    ".pre-commit-config.yaml",
+    ".yamllint.yml",
+]
+SPDX-FileCopyrightText = "2026 Timur Yigit"
+SPDX-License-Identifier = "CC0-1.0"

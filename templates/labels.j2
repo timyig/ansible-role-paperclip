@@ -1,3 +1,11 @@
+{#
+SPDX-FileCopyrightText: 2023 Slavi Pantaleev
+SPDX-FileCopyrightText: 2025, 2026 Suguru Hirahara
+SPDX-FileCopyrightText: 2026 Timur Yigit
+
+SPDX-License-Identifier: AGPL-3.0-or-later
+#}
+
 traefik.enable={{ paperclip_container_labels_traefik_enabled | bool | lower }}
 {% if paperclip_container_labels_traefik_enabled %}
 traefik.docker.network={{ paperclip_container_labels_traefik_docker_network }}
